@@ -141,8 +141,24 @@ def calculate_real_resp(symbols, coords, total_charge=0):
     print(f"CHelpG Charges calculated. Total: {np.sum(final_q):.4f}, RMS: {np.sqrt(res.fun/len(grid_pts)):.6e}")
     return final_q
 
-def process_molecule(name, smiles, total_charge=0):
-    print(f"Processing {name} ({smiles})...")
+def calculate_charges(symbols, coords, total_charge=0, engine="chelpg",
+                      level="hf", pcm_eps=None, resp2_delta=None, multiwfn_bin=None):
+    """Dispatch to a charge engine. ``engine='chelpg'`` keeps the original
+    single-stage cubic-grid fit (``calculate_real_resp``); the other engines
+    ('pyscf', 'pyscf-esp', 'multiwfn') delegate to the multi-engine ``resp`` module
+    (canonical 2-stage RESP / Multiwfn), with optional implicit-solvent / RESP2."""
+    if engine == "chelpg":
+        return calculate_real_resp(symbols, coords, total_charge)
+    from resp import compute_charges  # native/resp/resp.py
+    res = compute_charges(els=list(symbols), xyz=np.asarray(coords, float),
+                          engine=engine, level=level, charge=total_charge,
+                          pcm_eps=pcm_eps, resp2_delta=resp2_delta,
+                          multiwfn_bin=multiwfn_bin)
+    return np.asarray(res["charges"], float)
+
+
+def process_molecule(name, smiles, total_charge=0, engine="chelpg", **engine_kw):
+    print(f"Processing {name} ({smiles})  [engine={engine}]...")
     pdb_path = f"molecules/{name}/{name}.pdb"
     if not os.path.exists(pdb_path):
         pdb_path = f"molecules/{name}.pdb"
@@ -157,5 +173,6 @@ def process_molecule(name, smiles, total_charge=0):
         else:
             raise ValueError(f"No geometry for {name}")
 
-    raw_charges = calculate_real_resp(symbols, coords, total_charge)
+    raw_charges = calculate_charges(symbols, coords, total_charge,
+                                    engine=engine, **engine_kw)
     return symbols, coords, raw_charges * SCALE_FACTOR, None
